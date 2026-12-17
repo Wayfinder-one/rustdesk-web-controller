@@ -15,8 +15,9 @@ The controller is made of two parts:
   RustDesk client. The Dart side talks to the TypeScript core through a small web bridge
   (`dart-bridge/bridge.dart`).
 
-`web/index.html` loads both: the TypeScript core bundle (`/js/dist/index.js`) and the Flutter Web
-UI (`main.dart.js`).
+`web/index.html` loads the deployment defaults (`/config.js`), the TypeScript core bundle
+(`/js/dist/index.js`) and the Flutter Web UI (`main.dart.js`, with its `assets/` and `canvaskit/`
+runtime files).
 
 ## Repository layout
 
@@ -26,10 +27,15 @@ UI (`main.dart.js`).
 ├── README.md
 ├── Dockerfile           # builds the TS core and serves the controller via nginx
 ├── nginx.conf
+├── docker-entrypoint.d/ # writes /config.js from RUSTDESK_* env vars at start
 ├── .dockerignore
-├── .github/workflows/   # CI: test + build, and Docker image build
+├── .github/workflows/   # CI: test + build, Docker image build + smoke test
 ├── web/
-│   ├── index.html       # loads the TS core bundle and the Flutter Web UI
+│   ├── index.html       # loads config.js, the TS core bundle and the Flutter Web UI
+│   ├── config.js        # default deployment config (replaced at container start)
+│   ├── main.dart.js     # Flutter Web UI bundle (committed)
+│   ├── assets/          # Flutter Web assets
+│   ├── canvaskit/       # CanvasKit / SkWasm runtime
 │   └── js/              # TypeScript session core (rustdesk-web-core)
 │       ├── src/         # session, transport, webrtc, crypto, clipboard, input, video, ...
 │       ├── scripts/     # generate_proto.mjs, generate_langs.mjs
@@ -45,10 +51,11 @@ UI (`main.dart.js`).
 ## Prerequisites
 
 - **Node.js ≥ 20** and npm — to build the TypeScript core.
-- **The Flutter Web UI (`main.dart.js`)** — this repository does **not** build it. Build it from
-  the RustDesk client with `flutter build web` and copy the result into `web/` before building the
-  Docker image (see below).
+- **Docker** — to build and run the image.
 - **A self-hosted RustDesk server** (`hbbs` + `hbbr`) reachable over WSS.
+
+The Flutter Web UI bundle (`web/main.dart.js`, `web/assets/`, `web/canvaskit/`) is committed, so
+the repository is self-contained: no Flutter SDK is needed for `docker build`.
 
 ## Building the TypeScript core
 
@@ -66,37 +73,54 @@ To regenerate the bindings after a protocol change, run `npm run generate:proto`
 `protoc` and the RustDesk `.proto` files (`libs/hbb_common/protos`, `libs/base/protos`), which
 live in the RustDesk client repository.
 
-## Building the Flutter Web UI
+## Flutter Web UI bundle
 
-The Flutter Web UI lives in the RustDesk client repository. Build it there and copy the bundle
-into this repository's `web/` directory:
+`web/main.dart.js`, `web/assets/` and `web/canvaskit/` are the compiled Flutter Web UI from the
+RustDesk client (`flutter build web --release`). They are committed so the repository builds
+without a Flutter SDK. To update them, rebuild in a RustDesk client checkout and copy the build
+output into `web/`:
 
 ```bash
 # in a RustDesk client checkout
 flutter build web --release
-# copy the produced main.dart.js (plus any required assets) into web/
-cp <rustdesk-client>/build/web/main.dart.js web/main.dart.js
+cp <rustdesk-client>/build/web/{main.dart.js,flutter.js,flutter_bootstrap.js,flutter_service_worker.js,version.json} web/
+cp -r <rustdesk-client>/build/web/{assets,canvaskit} web/
 ```
+
+`web/index.html` is the repository's own entry page (it loads `/config.js` before the core and the
+Flutter UI); keep it instead of copying the generated `index.html`.
 
 ## Docker
 
-With `web/main.dart.js` in place, from the repository root:
+From the repository root:
 
 ```bash
 docker build -t rustdesk-web-controller .
-docker run -d -p 8080:80 --name rustdesk-web-controller rustdesk-web-controller
+docker run -d --name rustdesk-web-controller -p 8080:80 \
+  -e RUSTDESK_SERVER=your-server.example.com \
+  -e RUSTDESK_RELAY=your-server.example.com \
+  -e RUSTDESK_KEY=<server public key> \
+  rustdesk-web-controller
 # open http://localhost:8080
 ```
 
-The image builds the TypeScript core and serves `index.html`, the core bundle and `main.dart.js`
-with nginx.
+The image builds the TypeScript core and serves the controller with nginx. At container start,
+`docker-entrypoint.d/40-rustdesk-config.sh` writes `/config.js` from these environment variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `RUSTDESK_SERVER` | Rendezvous (ID) server address → `custom-rendezvous-server` |
+| `RUSTDESK_RELAY` | Relay server address; defaults to `RUSTDESK_SERVER` |
+| `RUSTDESK_KEY` | Server public key |
+
+All three are optional; when none is set, the committed `web/config.js` (empty defaults) is served.
 
 ## CI
 
-GitHub Actions runs the TypeScript core test suite and build on every push and pull request, and
-builds the Docker image. The image build uses a placeholder `main.dart.js` — the real bundle comes
-from the RustDesk client — so it verifies the build pipeline rather than producing a functional
-client.
+GitHub Actions runs the TypeScript core test suite and build on every push and pull request, then
+builds the Docker image and smoke-tests it: the container is started with `RUSTDESK_SERVER` /
+`RUSTDESK_KEY`, and `/`, `/config.js`, `/main.dart.js`, `/js/dist/index.js` and
+`/assets/FontManifest.json` are fetched over HTTP.
 
 ## Connecting to your server
 
@@ -109,7 +133,8 @@ WebSocket endpoints are reverse-proxied, e.g.:
 | `wss://your-domain/ws/relay` | `hbbr:21119` |
 
 Point the controller at your server's ID/relay addresses and serve it over **HTTPS** so the
-browser permits secure WebSocket connections.
+browser permits secure WebSocket connections. For the Docker image these are the
+`RUSTDESK_SERVER` / `RUSTDESK_RELAY` / `RUSTDESK_KEY` environment variables described above.
 
 ## Controlled peer notes
 

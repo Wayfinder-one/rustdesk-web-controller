@@ -32,13 +32,20 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
-      - name: Provide the Flutter Web UI bundle
-        run: |
-          # main.dart.js is built separately from the RustDesk client (flutter build web).
-          # In CI we use a placeholder so the image build pipeline is exercised; a
-          # functional client needs the real bundle produced from the RustDesk client.
-          if [ ! -f web/main.dart.js ]; then
-            echo "// placeholder; build the real bundle from the RustDesk client" > web/main.dart.js
-          fi
       - name: Build the image
         run: docker build -t rustdesk-web-controller:ci .
+      - name: Smoke test the image
+        run: |
+          docker run -d --rm --name rustdesk-web-controller -p 8080:80 \
+            -e RUSTDESK_SERVER=example.com \
+            -e RUSTDESK_KEY=test-key \
+            rustdesk-web-controller:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/ | grep -q 'config.js'
+          curl -fsS http://127.0.0.1:8080/config.js | grep -q 'example.com'
+          curl -fsS -o /dev/null http://127.0.0.1:8080/main.dart.js
+          curl -fsS -o /dev/null http://127.0.0.1:8080/js/dist/index.js
+          curl -fsS -o /dev/null http://127.0.0.1:8080/assets/FontManifest.json

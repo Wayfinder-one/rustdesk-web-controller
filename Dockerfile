@@ -3,10 +3,11 @@
 # RustDesk Web Controller
 # Builds the TypeScript session core and serves the browser controller with nginx.
 #
-# PREREQUISITE — the Flutter Web UI (main.dart.js) is NOT built by this image.
-# It is built separately from the RustDesk client with `flutter build web`.
-# Copy the resulting main.dart.js into web/ before running `docker build`.
-# See README.md ("Building the Flutter Web UI").
+# The Flutter Web UI bundle (main.dart.js, assets/, canvaskit/) is committed, so a
+# plain `docker build` produces a self-contained, runnable image.
+#
+# Deployment defaults (rendezvous server, relay, public key) are written at
+# container start from RUSTDESK_SERVER / RUSTDESK_RELAY / RUSTDESK_KEY.
 
 # ---- Stage 1: build the TypeScript session core ----
 FROM node:20-bookworm-slim AS builder
@@ -19,7 +20,12 @@ RUN npm run build
 # ---- Stage 2: serve the controller with nginx ----
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY web/index.html /usr/share/nginx/html/index.html
+COPY docker-entrypoint.d/40-rustdesk-config.sh /docker-entrypoint.d/40-rustdesk-config.sh
+RUN chmod +x /docker-entrypoint.d/40-rustdesk-config.sh
+
+COPY web/index.html web/config.js web/main.dart.js web/version.json /usr/share/nginx/html/
+COPY web/flutter.js web/flutter_bootstrap.js web/flutter_service_worker.js /usr/share/nginx/html/
+COPY web/assets /usr/share/nginx/html/assets
+COPY web/canvaskit /usr/share/nginx/html/canvaskit
 COPY --from=builder /app/web/js/dist /usr/share/nginx/html/js/dist
-COPY web/main.dart.js /usr/share/nginx/html/main.dart.js
 EXPOSE 80
