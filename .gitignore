@@ -1,0 +1,5 @@
+# Dependencies and build artifacts
+node_modules/
+web/js/dist/
+*.log
+.DS_Store

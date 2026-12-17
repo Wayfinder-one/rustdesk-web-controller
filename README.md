@@ -26,6 +26,8 @@ UI (`main.dart.js`).
 ├── README.md
 ├── Dockerfile           # builds the TS core and serves the controller via nginx
 ├── nginx.conf
+├── .dockerignore
+├── .github/workflows/   # CI: test + build, and Docker image build
 ├── web/
 │   ├── index.html       # loads the TS core bundle and the Flutter Web UI
 │   └── js/              # TypeScript session core (rustdesk-web-core)
@@ -35,6 +37,7 @@ UI (`main.dart.js`).
 │       ├── tsconfig.json
 │       ├── vite.config.ts
 │       └── jest.config.cjs / jest.setup.cjs
+├── test/fixtures/       # Jest fixtures (keyboard shortcuts, HID mappings)
 └── dart-bridge/
     └── bridge.dart      # Dart <-> TypeScript web bridge used by the Flutter Web UI
 ```
@@ -49,13 +52,19 @@ UI (`main.dart.js`).
 
 ## Building the TypeScript core
 
+The generated protocol bindings (`src/rendezvous.ts`, `src/message.ts`, `src/langs.ts`) are
+committed, so the default build does not regenerate them:
+
 ```bash
 cd web/js
 npm ci
-npm run generate:proto   # regenerate protocol bindings from the RustDesk proto
 npm test                 # Jest protocol/unit tests
 npm run build            # typecheck + vite build -> dist/index.js
 ```
+
+To regenerate the bindings after a protocol change, run `npm run generate:proto`. It needs
+`protoc` and the RustDesk `.proto` files (`libs/hbb_common/protos`, `libs/base/protos`), which
+live in the RustDesk client repository.
 
 ## Building the Flutter Web UI
 
@@ -81,6 +90,13 @@ docker run -d -p 8080:80 --name rustdesk-web-controller rustdesk-web-controller
 
 The image builds the TypeScript core and serves `index.html`, the core bundle and `main.dart.js`
 with nginx.
+
+## CI
+
+GitHub Actions runs the TypeScript core test suite and build on every push and pull request, and
+builds the Docker image. The image build uses a placeholder `main.dart.js` — the real bundle comes
+from the RustDesk client — so it verifies the build pipeline rather than producing a functional
+client.
 
 ## Connecting to your server
 
