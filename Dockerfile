@@ -28,4 +28,6 @@ COPY web/flutter.js web/flutter_bootstrap.js web/flutter_service_worker.js /usr/
 COPY web/assets /usr/share/nginx/html/assets
 COPY web/canvaskit /usr/share/nginx/html/canvaskit
 COPY --from=builder /app/web/js/dist /usr/share/nginx/html/js/dist
+# Normalize permissions: the nginx worker must be able to read every file.
+RUN chmod -R a+rX /usr/share/nginx/html
 EXPOSE 80
