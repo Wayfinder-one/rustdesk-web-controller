@@ -1,0 +1,8 @@
+# Keep the build context small and reproducible.
+.git
+**/.git
+**/node_modules
+web/js/node_modules
+web/js/dist
+**/*.log
+**/.DS_Store
